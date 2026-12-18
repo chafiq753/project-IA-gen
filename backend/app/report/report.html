@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Rapport de vérification</title>
+<style>
+@page { size: A4; margin: 20mm 18mm; @bottom-right { content: counter(page) " / " counter(pages); font: 9pt "Noto Sans"; color: #555; } }
+body { font: 10.5pt/1.5 "Noto Sans", "Noto Sans Arabic", sans-serif; color: #1a1a1a; }
+h1 { font-size: 20pt; margin: 0; }
+h2 { font-size: 13pt; margin: 8mm 0 3mm; border-bottom: 1px solid #999; }
+.meta, .note { color: #555; font-size: 9pt; }
+.post { background: #f4f4f4; padding: 3mm 4mm; }
+.post p { margin: 0; min-height: 1.5em; }
+[dir=rtl] { direction: rtl; text-align: right; }
+.claim { margin-bottom: 7mm; }
+.claim h3 { font-size: 11.5pt; margin: 0 0 1mm; break-after: avoid; }
+.original { margin: 0 0 2mm; }
+.verdict { display: inline-block; padding: .5mm 3mm; color: #fff; font-weight: bold; }
+.vrai { background: #1b6e3c; } .faux { background: #a61c1c; }
+.trompeur { background: #a35200; } .non_verifiable { background: #555; }
+blockquote { margin: 2mm 0; padding-left: 3mm; border-left: 2px solid #999; break-inside: avoid; }
+blockquote[dir=rtl] { padding: 0 3mm 0 0; border-left: 0; border-right: 2px solid #999; }
+blockquote p { margin: 0; }
+a { color: #174ea6; font-size: 8.5pt; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Rapport de vérification</h1>
+<p class="meta">Généré le {{ generated_at }} par FactCheck Agent. Analyse automatique, à relire par un journaliste avant publication.</p>
+
+<h2>Contenu analysé</h2>
+{% if result.media_name %}<p class="meta">Fichier : {{ result.media_name }}{% if result.preprocessed %} ; SHA-256 : {{ result.preprocessed.sha256 }}{% endif %}</p>{% endif %}
+<div class="post">
+{% for line in (result.full_text or "Aucun texte trouvé.").splitlines() %}<p dir="{{ line | direction }}">{{ line }}</p>
+{% endfor %}</div>
+
+<h2>Verdicts</h2>
+{% for v in result.verdicts %}
+<div class="claim">
+  <h3>{{ loop.index }}. {{ v.claim_fr }}</h3>
+  {% if v.claim != v.claim_fr %}<p class="original" dir="{{ v.claim | direction }}">{{ v.claim }}</p>{% endif %}
+  <span class="verdict {{ v.verdict }}">{{ verdict_labels[v.verdict] }}</span>
+  {% if v.confidence is not none %}<span class="meta">confiance estimée par le modèle : {{ (v.confidence * 100) | round | int }} %</span>{% endif %}
+  <p>{{ v.explanation }}</p>
+  {% for c in v.citations %}
+  <blockquote dir="{{ c.quote | direction }}"><p>{{ c.quote }}</p></blockquote>
+  <p class="meta">{{ c.title }} ({{ source_labels[c.source_type] }})<br><a href="{{ c.url }}">{{ c.url }}</a></p>
+  {% endfor %}
+</div>
+{% else %}
+<p>Aucune affirmation vérifiable n'a été trouvée.</p>
+{% endfor %}
+{% if result.ignored_claims %}<p class="note">{{ result.ignored_claims }} affirmation(s) supplémentaire(s) non traitée(s).</p>{% endif %}
+
+{% if result.forensics.provenance %}
+{% set p = result.forensics.provenance %}
+<h2>Origine déclarée du fichier</h2>
+<p>C2PA : {{ c2pa_labels[p.c2pa.status] }}{% if p.c2pa.issuer %} ; signataire : {{ p.c2pa.issuer }} ({{ "reconnu" if p.c2pa.trusted else "non reconnu" }}){% endif %}.</p>
+{% if p.metadata %}{% for key, value in p.metadata.fields.items() %}<p class="meta">{{ key }} : {{ value }}</p>{% endfor %}{% endif %}
+<p>{% if p.ai_signals %}Indices d'IA déclarés : {{ p.ai_signals | join(" ; ") }}.{% else %}Aucun indice d'IA déclaré.{% endif %}</p>
+<p class="note">{{ p.note }}</p>
+{% endif %}
+
+<h2>Limites</h2>
+<p class="note">Les verdicts reposent uniquement sur les sources citées, trouvées automatiquement à la date du rapport. La confiance est une estimation du modèle, pas une probabilité mesurée. {% if result.forensics.status == "provenance_seule" %}Aucun détecteur d'image ou de voix générée n'a été appliqué à ce fichier.{% endif %}</p>
+</body>
+</html>

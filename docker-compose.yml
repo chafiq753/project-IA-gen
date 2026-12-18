@@ -1,0 +1,96 @@
+services:
+  # Port 8080 : Windows peut réserver le 3000.
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:3000"
+    environment:
+      BACKEND_URL: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    build: ./backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      FORENSICS_URL: http://forensics:8001
+      SEARXNG_URL: http://searxng:8080
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODELS: ${GEMINI_MODELS:-gemini-helium,gemini-3.5-flash-lite,gemini-4-hydrogen}
+    depends_on:
+      forensics:
+        condition: service_healthy
+      searxng:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  # Métamoteur de recherche, interne lui aussi.
+  searxng:
+    image: searxng/searxng:2026.12.18-d370bd309
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?à définir dans .env}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+
+  # Accessible uniquement depuis le réseau interne de Compose.
+  forensics:
+    build: ./forensics
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
+    volumes:
+      - models:/models
+      - ./data/processed:/data/processed
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=8)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Évaluation : docker compose run --rm eval /scripts/eval_verdicts.py <échantillon>
+  eval:
+    profiles: [eval]
+    build: ./scripts
+    user: "1000:1000"
+    entrypoint: ["python", "-W", "ignore"]
+    environment:
+      PYTHONPATH: /srv
+      PYTHONDONTWRITEBYTECODE: "1"
+      MPLCONFIGDIR: /tmp
+      XDG_CACHE_HOME: /tmp
+      SEARXNG_URL: http://searxng:8080
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Un seul modèle, pour une évaluation homogène.
+      GEMINI_MODELS: ${EVAL_MODEL:-gemini-helium}
+    volumes:
+      - ./backend/app:/srv/app:ro
+      - ./scripts:/scripts:ro
+      - ./data:/data
+      - ./reports:/reports
+
+volumes:
+  # Poids des modèles, conservés entre les reconstructions.
+  models:

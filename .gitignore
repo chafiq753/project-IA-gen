@@ -1,0 +1,19 @@
+# Données et rapports générés
+data/
+reports/
+
+# Poids de modèles
+*.pt
+*.pth
+
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Node
+node_modules/
+.next/
